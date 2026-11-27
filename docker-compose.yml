@@ -1,0 +1,43 @@
+services:
+  api:
+    build: .
+    image: hybrid-vision-llm-inspector:latest
+    container_name: inspector-api
+    ports:
+      - "8000:8000"
+    environment:
+      INSPECTOR_LLM_PROVIDER: ${INSPECTOR_LLM_PROVIDER:-mock}
+      # Local, GDPR-friendly LLM running on the host (optional).
+      INSPECTOR_OLLAMA_BASE_URL: ${INSPECTOR_OLLAMA_BASE_URL:-http://host.docker.internal:11434}
+      OPENAI_API_KEY: ${OPENAI_API_KEY:-}
+      GEMINI_API_KEY: ${GEMINI_API_KEY:-}
+    volumes:
+      - artifacts:/app/artifacts
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    restart: unless-stopped
+
+  ui:
+    image: hybrid-vision-llm-inspector:latest
+    container_name: inspector-ui
+    depends_on:
+      api:
+        condition: service_healthy
+    command: ["streamlit", "run", "app/streamlit_demo.py", "--server.port=8501", "--server.address=0.0.0.0", "--server.headless=true"]
+    ports:
+      - "8501:8501"
+    environment:
+      INSPECTOR_LLM_PROVIDER: ${INSPECTOR_LLM_PROVIDER:-mock}
+      INSPECTOR_OLLAMA_BASE_URL: ${INSPECTOR_OLLAMA_BASE_URL:-http://host.docker.internal:11434}
+      OPENAI_API_KEY: ${OPENAI_API_KEY:-}
+      GEMINI_API_KEY: ${GEMINI_API_KEY:-}
+    volumes:
+      - artifacts:/app/artifacts
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    healthcheck:
+      disable: true
+    restart: unless-stopped
+
+volumes:
+  artifacts:

@@ -1,0 +1,36 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.eggs/
+build/
+dist/
+
+# Environments
+.venv/
+venv/
+.env
+
+# Tooling caches
+.pytest_cache/
+.ruff_cache/
+.coverage
+coverage.xml
+htmlcov/
+
+# Training artifacts: only the small (~2.7 MB total) benchmarked checkpoints and
+# metrics JSON are versioned; everything else is regenerated.
+artifacts/*
+!artifacts/metrics/
+artifacts/metrics/*
+!artifacts/metrics/ablation_results.json
+!artifacts/checkpoints/
+artifacts/checkpoints/*
+!artifacts/checkpoints/*.pt
+!artifacts/checkpoints/*.json
+
+# OS / IDE
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/

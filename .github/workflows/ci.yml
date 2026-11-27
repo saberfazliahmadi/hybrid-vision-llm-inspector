@@ -1,0 +1,45 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  lint:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install "ruff>=0.5"
+      - run: ruff check .
+      - run: ruff format --check .
+
+  test:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        python-version: ["3.11", "3.12"]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python-version }}
+          cache: pip
+      - name: Install CPU-only PyTorch (no CUDA wheels)
+        run: pip install --index-url https://download.pytorch.org/whl/cpu torch torchvision
+      - name: Install package
+        run: pip install --extra-index-url https://download.pytorch.org/whl/cpu -e ".[dev]"
+      - name: Verify CPU-only torch
+        run: python -c "import torch; assert torch.version.cuda is None; print(torch.__version__)"
+      - name: Run tests
+        env:
+          MPLBACKEND: Agg
+        run: pytest -v
