@@ -24,7 +24,20 @@ keys and no dataset downloads: a seeded procedural generator renders realistic
 inspection images, and the default LLM provider is a deterministic mock. Ollama (local,
 GDPR-friendly), OpenAI and Gemini are drop-in options.
 
-**Quick jump:** [Architecture](#architecture) · [Visual proof](#visual-proof) · [Verified benchmarks](#verified-benchmark-results) · [CNN deep-dive](#cnn-architecture-deep-dive-built-from-scratch-in-pytorch) · [Why hybrid?](#why-hybrid-cv--cnn--llm) · [Quickstart](#quickstart) · [Limitations](#honest-limitations)
+**Quick jump:** [2-minute overview](#start-here-2-minute-visual-overview) · [Architecture](#architecture) · [Visual proof](#visual-proof) · [Verified benchmarks](#verified-benchmark-results) · [CNN deep-dive](#cnn-architecture-deep-dive-built-from-scratch-in-pytorch) · [Why hybrid?](#why-hybrid-cv--cnn--llm) · [Quickstart](#quickstart) · [Limitations](#honest-limitations)
+
+---
+
+## Start Here: 2-Minute Visual Overview
+
+Get the full non-code picture of the project here before reading the technical benchmarks and PyTorch details below.
+
+* **Slide Deck (12 slides, PDF):** [Hybrid_Vision_LLM_Inspector_Slides.pdf](docs/Hybrid_Vision_LLM_Inspector_Slides.pdf)
+<!-- * **Video Walkthrough (2 min):** [Watch on YouTube](REPLACE_WITH_YOUTUBE_URL) -->
+
+<p align="center">
+  <img src="docs/assets/project_overview_infographic.jpg" alt="Hybrid Vision-LLM Inspector 5-Stage Pipeline Infographic" width="760" />
+</p>
 
 ---
 
