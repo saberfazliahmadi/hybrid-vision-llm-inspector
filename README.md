@@ -24,6 +24,8 @@ keys and no dataset downloads: a seeded procedural generator renders realistic
 inspection images, and the default LLM provider is a deterministic mock. Ollama (local,
 GDPR-friendly), OpenAI and Gemini are drop-in options.
 
+**Quick jump:** [Architecture](#architecture) · [Visual proof](#visual-proof) · [Verified benchmarks](#verified-benchmark-results) · [CNN deep-dive](#cnn-architecture-deep-dive-built-from-scratch-in-pytorch) · [Why hybrid?](#why-hybrid-cv--cnn--llm) · [Quickstart](#quickstart) · [Limitations](#honest-limitations)
+
 ---
 
 ## Architecture
@@ -174,6 +176,74 @@ Classical gate on the generated factory-condition data: SIFT+RANSAC registration
 * **Only a small part of the image needs to reach a VLM.** On defective parts, the ROI crops need
   91.27% fewer image tokens than the full frame (under the patch-token assumption below).
 <!-- NARRATIVE:END -->
+
+---
+
+## CNN Architecture Deep-Dive (Built from Scratch in PyTorch)
+
+Every block below is hand-written in [`blocks.py`](src/vision_llm_inspector/cnn/blocks.py)
+and [`attention.py`](src/vision_llm_inspector/cnn/attention.py) and assembled in
+[`architectures.py`](src/vision_llm_inspector/cnn/architectures.py). Shapes, parameters and
+MACs come from [`complexity.py`](src/vision_llm_inspector/cnn/complexity.py), and attention /
+Grad-CAM maps from [`explainability.py`](src/vision_llm_inspector/cnn/explainability.py).
+All numbers are taken from `artifacts/metrics/ablation_results.json` (see the table above).
+
+### 1. How a CNN works in this pipeline
+
+* **Feature hierarchy.** Early 3x3 layers respond to edges and the brushed-metal streaks,
+  middle stages to textures and blob shapes, and the last stage to defect patterns
+  (scratch line, pit cluster, missing bore) on a 16 x 16 grid at 128 px input.
+* **Parameter sharing gives translation equivariance.** One 3x3 kernel slides over the whole
+  part, so a pit is detected the same way wherever it appears. A conv layer costs
+  `C_out * C_in * K^2` weights, independent of image size.
+* **Exact spatial bookkeeping.** `W_out = floor((W_in - F + 2P) / S) + 1`. Example: the stride-2
+  3x3 stem with padding 1 maps 128 to `floor((128 - 3 + 2) / 2) + 1 = 64`. This formula is
+  unit-tested against `nn.Conv2d` / `nn.MaxPool2d` in
+  [`test_cnn_shapes_flops.py`](tests/test_cnn_shapes_flops.py).
+* **Receptive field grows with depth.** `n` stacked 3x3 convs see `1 + 2n` pixels
+  (5x5 for two, 7x7 for three), so the CNN learns context before the classifier head.
+* **GAP + BNNeck instead of fully connected layers.** All four models end in
+  `Global Average Pooling -> BatchNorm1d -> Dropout -> Linear`. For ResNetCBAM, flattening the
+  final 128 x 16 x 16 map into a 4-class FC layer would need `32,768 * 4 + 4 = 131,076` weights.
+  The GAP head needs `128 * 4 + 4 = 516` (plus 256 BNNeck parameters), overfits less, and its
+  128-d vector, L2-normalised, is the Visual RAG embedding.
+
+### 2. Visual schematic of the implemented blocks
+
+![CNN building blocks](docs/assets/cnn_blocks_diagram.png)
+
+*The five building blocks in `src/vision_llm_inspector/cnn/`, with each model's measured cost
+and accuracy in the panel footers.*
+
+### 3. Evolution of the 4 implemented architectures (problem -> solution -> measured cost)
+
+| Architecture | Historical bottleneck solved | Key mechanism implemented | Params / FLOPs / CPU ms | Test acc. and best use case |
+|---|---|---|---:|---|
+| [`MiniVGGNet`](src/vision_llm_inspector/cnn/architectures.py) (VGG, 2014) | Large kernels are parameter-hungry and shallow | [`VGGBlock`](src/vision_llm_inspector/cnn/blocks.py): stacked 3x3 convs + max pooling, 4 blocks | 211,508 / 386.9 M / 18.5 ms | **99.67%**. Simple, strong baseline, but the second most expensive model |
+| [`MiniInceptionNet`](src/vision_llm_inspector/cnn/architectures.py) (GoogLeNet, 2014) | One kernel size per layer; wide layers are costly | [`InceptionBlock`](src/vision_llm_inspector/cnn/blocks.py): parallel 1x1 / 3x3 / 5x5 / pool branches with 1x1 bottlenecks | 57,788 / 72.2 M / 24.9 ms | **97.67%**. Multi-scale features with few parameters, yet the slowest on CPU because branch overhead outweighs its low FLOPs |
+| [`MobileNetSE`](src/vision_llm_inspector/cnn/architectures.py) (MobileNet + SENet, 2017) | Standard convs are too heavy for edge devices | [`DepthwiseSeparableConv`](src/vision_llm_inspector/cnn/blocks.py) + [`SEBlock`](src/vision_llm_inspector/cnn/attention.py) channel attention | 46,220 / 36.8 M / 13.0 ms | **98.33%**. Edge or line-side deployment: smallest and fastest |
+| [`ResNetCBAM`](src/vision_llm_inspector/cnn/architectures.py) (ResNet 2015 + CBAM 2018) | Deep plain nets degrade; no notion of where to look | [`ResidualBlock`](src/vision_llm_inspector/cnn/blocks.py), [`BottleneckResidualBlock`](src/vision_llm_inspector/cnn/blocks.py), [`CBAMBlock`](src/vision_llm_inspector/cnn/attention.py) | 331,594 / 402.9 M / 22.2 ms | **99.33%**. Orchestrator default: best retrieval embeddings (Precision@3 0.993) and attention maps |
+
+### 4. Real engineering takeaways (what matters in production)
+
+* **Preprocessing beats model size.** The classical gate (median denoising + SIFT/RANSAC
+  registration) lifts the *same* 46k-parameter MobileNetSE from **86.00%** on raw frames to
+  **98.33%** on gated frames. No architecture change gives a 12-point gain that cheaply.
+* **Edge compute trade-off.** Depthwise-separable MobileNetSE reaches **98.33%** with **11x fewer
+  FLOPs** (36.8 M vs. 402.9 M) and **7x fewer parameters** (46,220 vs. 331,594) than ResNetCBAM,
+  and runs in 13.0 ms vs. 22.2 ms on CPU. FLOPs are not latency, though: MiniInceptionNet has 2x
+  MobileNetSE's FLOPs but is the slowest model (24.9 ms) because of its many small branches.
+* **Small-defect optimisation (BNNeck + precise-BN).** A scratch or a missing hole covers under
+  1% of the pixels, so its signal is diluted by plain GAP into tiny feature variations. In
+  development runs ResNetCBAM stayed near chance accuracy and MobileNetSE learned slowly until a
+  `BatchNorm1d` (BNNeck) standardised the GAP vector. Early-epoch evaluation also collapsed because BatchNorm running
+  statistics lagged the fast-changing weights, so the trainer recomputes exact BN statistics
+  before every validation ([`trainer.py`](src/vision_llm_inspector/cnn/trainer.py)).
+* **Interpretability reality check.** CBAM spatial attention is an *architectural* gate and
+  stays broad and diffuse. Grad-CAM is a *gradient-based* attribution for the predicted class
+  and localises defects (especially corrosion) more sharply. Compare both in the
+  [attention gallery](docs/assets/cnn_attention_gallery.png), and treat either as qualitative
+  evidence, not proof.
 
 ---
 

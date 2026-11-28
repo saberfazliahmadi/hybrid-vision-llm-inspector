@@ -7,10 +7,14 @@ Figures:
     segmentation_comparison.png          Otsu / K-Means / SLIC / watershed / FH comparison
     ablation_benchmarks.png              accuracy vs. latency and cost charts
     cnn_attention_gallery.png            CBAM attention and Grad-CAM per class
+    cnn_blocks_diagram.png               schematic of the implemented CNN building blocks
+
+Use ``--only cnn_blocks`` to regenerate just the schematic (no model inference).
 """
 
 from __future__ import annotations
 
+import argparse
 import json
 import textwrap
 import time
@@ -22,7 +26,7 @@ matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 import numpy as np
 import torch
-from matplotlib.patches import Circle, Rectangle
+from matplotlib.patches import Circle, FancyArrowPatch, FancyBboxPatch, Rectangle
 from skimage.color import label2rgb
 from skimage.segmentation import mark_boundaries
 
@@ -422,20 +426,311 @@ def attention_gallery(settings: Settings, out: Path) -> None:
     plt.close(fig)
 
 
+# ----------------------------------------------------------------------------- CNN schematic
+_INK = "#1f2933"
+_EDGE = "#455a64"
+_FILL = {
+    "io": "#eceff1",
+    "conv": "#dbe9f6",
+    "pool": "#fde7d6",
+    "attn": "#e8def8",
+    "head": "#d7f0e0",
+    "note": "#fff8e1",
+}
+
+
+def _block(
+    ax: plt.Axes, cx: float, cy: float, w: float, h: float, text: str, kind: str, fs: float = 10.5
+) -> None:
+    """Rounded, labelled block centred at ``(cx, cy)`` in panel data coordinates."""
+    ax.add_patch(
+        FancyBboxPatch(
+            (cx - w / 2, cy - h / 2),
+            w,
+            h,
+            boxstyle="round,pad=0,rounding_size=0.18",
+            fc=_FILL[kind],
+            ec=_EDGE,
+            lw=1.3,
+            zorder=2,
+        )
+    )
+    ax.text(
+        cx, cy, text, ha="center", va="center", fontsize=fs, color=_INK, zorder=3, linespacing=1.35
+    )
+
+
+def _arrow(
+    ax: plt.Axes, start: tuple[float, float], end: tuple[float, float], style: str = "-|>"
+) -> None:
+    ax.add_patch(
+        FancyArrowPatch(
+            start,
+            end,
+            arrowstyle=style,
+            mutation_scale=15,
+            lw=1.4,
+            color=_EDGE,
+            shrinkA=0,
+            shrinkB=0,
+            zorder=1,
+        )
+    )
+
+
+def _panel(ax: plt.Axes, title: str) -> None:
+    ax.set_xlim(0, 10)
+    ax.set_ylim(0, 10)
+    ax.axis("off")
+    ax.add_patch(
+        FancyBboxPatch(
+            (0.05, 0.05),
+            9.9,
+            9.9,
+            boxstyle="round,pad=0,rounding_size=0.3",
+            fc="#fbfcfd",
+            ec="#cfd8dc",
+            lw=1.2,
+            zorder=0,
+        )
+    )
+    ax.text(0.35, 9.45, title, ha="left", va="center", fontsize=14, fontweight="bold", color=_INK)
+
+
+def _footer(ax: plt.Axes, text: str, y: float = 0.75) -> None:
+    ax.text(
+        5.0,
+        y,
+        text,
+        ha="center",
+        va="center",
+        fontsize=10,
+        color="#37474f",
+        style="italic",
+        linespacing=1.4,
+    )
+
+
+def _model_stats(results: dict, name: str) -> str:
+    r = next(row for row in results["classification"] if row["model"] == name)
+    return f"{name}: {r['params']:,} params · {r['flops_m']:.1f} MFLOPs · {r['latency_ms']:.1f} ms · {r['accuracy_pct']:.2f}% test"
+
+
+def cnn_blocks_diagram(results: dict, out: Path) -> None:
+    """Schematic of the five building blocks implemented in ``src/vision_llm_inspector/cnn``.
+
+    All model statistics in the footers are read from the verified metrics JSON.
+    """
+    fig = plt.figure(figsize=(19.5, 12))
+    grid = fig.add_gridspec(
+        2, 6, hspace=0.12, wspace=0.12, left=0.015, right=0.985, top=0.925, bottom=0.015
+    )
+    ax_vgg, ax_inc, ax_res = (fig.add_subplot(grid[0, 2 * i : 2 * i + 2]) for i in range(3))
+    ax_dw, ax_att = fig.add_subplot(grid[1, 0:3]), fig.add_subplot(grid[1, 3:6])
+
+    # 1 | VGG stacked 3x3 ---------------------------------------------------------
+    _panel(ax_vgg, "1 | VGG: stacked 3×3 convolutions")
+    cx = 2.9
+    for y, txt, kind in [
+        (8.0, "Input  C × H × W", "io"),
+        (6.45, "Conv 3×3 → BN → ReLU", "conv"),
+        (4.9, "Conv 3×3 → BN → ReLU", "conv"),
+        (3.35, "MaxPool 2×2  →  H/2 × W/2", "pool"),
+    ]:
+        _block(ax_vgg, cx, y, 4.6, 0.95, txt, kind)
+    for y0, y1 in [(7.52, 6.93), (5.97, 5.38), (4.42, 3.83)]:
+        _arrow(ax_vgg, (cx, y0), (cx, y1))
+    ax_vgg.text(
+        5.65,
+        6.9,
+        "Receptive field = 1 + n·(k − 1)\n   2 × (3×3)  →  5×5\n   3 × (3×3)  →  7×7\n\n"
+        "Weights for C → C channels\n   2 × (3×3) = 18·C²\n   1 × (5×5) = 25·C²\n\n"
+        "+ one extra ReLU per layer",
+        ha="left",
+        va="top",
+        fontsize=10.5,
+        color=_INK,
+        linespacing=1.35,
+        bbox={"boxstyle": "round,pad=0.5", "fc": _FILL["note"], "ec": "#e0c97a"},
+    )
+    _footer(
+        ax_vgg,
+        "MiniVGGNet = 4 blocks (16 → 32 → 64 → 96 channels)\n"
+        + _model_stats(results, "MiniVGGNet"),
+        1.35,
+    )
+
+    # 2 | Inception 1x1 bottleneck ---------------------------------------------------
+    _panel(ax_inc, "2 | Inception: 1×1 bottlenecks")
+    _block(ax_inc, 5.0, 8.15, 5.4, 0.85, "Input feature map (C_in channels)", "io")
+    xs = [1.4, 3.8, 6.2, 8.6]
+    row1 = [
+        ("1×1", "conv"),
+        ("1×1\nreduce", "conv"),
+        ("1×1\nreduce", "conv"),
+        ("MaxPool\n3×3", "pool"),
+    ]
+    row2 = [None, ("3×3", "conv"), ("5×5", "conv"), ("1×1\nproject", "conv")]
+    for x, (txt, kind) in zip(xs, row1, strict=True):
+        _block(ax_inc, x, 6.35, 2.0, 1.1, txt, kind)
+        _arrow(ax_inc, (5.0 + (x - 5.0) * 0.55, 7.72), (x, 6.9))
+    for x, item in zip(xs, row2, strict=True):
+        if item is None:
+            _arrow(ax_inc, (x, 5.8), (x, 3.42))
+            continue
+        _block(ax_inc, x, 4.55, 2.0, 1.1, item[0], item[1])
+        _arrow(ax_inc, (x, 5.8), (x, 5.1))
+        _arrow(ax_inc, (x, 4.0), (x, 3.42))
+    _block(ax_inc, 5.0, 3.0, 8.6, 0.8, "Channel concat  →  C₁ + C₃ + C₅ + C_pool", "head")
+    _footer(
+        ax_inc,
+        "1×1 convs shrink depth before the costly 3×3 / 5×5 kernels\n"
+        + _model_stats(results, "MiniInceptionNet"),
+        1.35,
+    )
+
+    # 3 | ResNet residual -------------------------------------------------------------
+    _panel(ax_res, "3 | ResNet: residual block")
+    cx, w = 3.9, 4.6
+    _block(ax_res, cx, 8.15, 2.2, 0.8, "x", "io", fs=12)
+    _block(ax_res, cx, 6.6, w, 0.95, "Conv 3×3 → BN → ReLU", "conv")
+    _block(ax_res, cx, 5.05, w, 0.95, "Conv 3×3 → BN", "conv")
+    ax_res.add_patch(Circle((cx, 3.75), 0.38, fc="white", ec=_EDGE, lw=1.4, zorder=2))
+    ax_res.text(cx, 3.75, "+", ha="center", va="center", fontsize=17, color=_INK, zorder=3)
+    _block(ax_res, cx, 2.55, 2.6, 0.75, "ReLU  →  y", "head")
+    for y0, y1 in [(7.75, 7.08), (6.12, 5.53), (4.57, 4.13), (3.37, 2.93)]:
+        _arrow(ax_res, (cx, y0), (cx, y1))
+    skip_x = 7.2
+    ax_res.plot([cx + 1.1, skip_x, skip_x], [8.15, 8.15, 3.75], color=_EDGE, lw=1.4, zorder=1)
+    _arrow(ax_res, (skip_x, 3.75), (cx + 0.38, 3.75))
+    ax_res.text(
+        skip_x + 0.25,
+        5.95,
+        "identity skip\n(1×1 conv when\nshape changes)",
+        ha="left",
+        va="center",
+        fontsize=10,
+        color=_INK,
+    )
+    ax_res.text(
+        5.0,
+        1.55,
+        "y = ReLU( F(x) + x )  →  gradients bypass F via the skip",
+        ha="center",
+        fontsize=10.5,
+        color=_INK,
+    )
+    _footer(ax_res, _model_stats(results, "ResNetCBAM"), 0.75)
+
+    # 4 | Depthwise separable ---------------------------------------------------------
+    _panel(ax_dw, "4 | MobileNet: depthwise-separable convolution")
+    _block(ax_dw, 1.25, 6.9, 1.9, 1.3, "Input\nM channels", "io")
+    _block(
+        ax_dw,
+        4.35,
+        6.9,
+        3.6,
+        1.3,
+        "Depthwise 3×3 → BN → ReLU\ngroups = M  (spatial, per channel)",
+        "conv",
+    )
+    _block(ax_dw, 8.0, 6.9, 3.2, 1.3, "Pointwise 1×1 → BN → ReLU\nM → N  (channel mixing)", "conv")
+    _arrow(ax_dw, (2.2, 6.9), (2.55, 6.9))
+    _arrow(ax_dw, (6.15, 6.9), (6.4, 6.9))
+    ax_dw.text(
+        5.0,
+        4.15,
+        "Cost vs. a standard D_K × D_K conv:\n"
+        "(M·D_K²·H·W  +  M·N·H·W) / (M·N·D_K²·H·W)  =  1/N + 1/D_K²\n"
+        "N = 128, D_K = 3  →  0.119  ≈  8.4× fewer MACs  (profile_macs matches theory exactly)",
+        ha="center",
+        va="center",
+        fontsize=11,
+        color=_INK,
+        linespacing=1.5,
+        bbox={"boxstyle": "round,pad=0.6", "fc": _FILL["note"], "ec": "#e0c97a"},
+    )
+    _footer(ax_dw, _model_stats(results, "MobileNetSE"), 1.3)
+
+    # 5 | Attention + GAP head --------------------------------------------------------
+    _panel(ax_att, "5 | Attention (SE / CBAM) + GAP + BNNeck head")
+    row = [
+        (0.95, 1.5, "Feature map\nC × h × w", "io"),
+        (3.0, 2.2, "Channel attention\nGAP + GMP → MLP → σ\n× channel weights", "attn"),
+        (5.45, 2.3, "Spatial attention\n[avg ; max] → 7×7 → σ\n× spatial map", "attn"),
+        (7.45, 1.3, "GAP\nC-dim", "pool"),
+        (9.0, 1.4, "BNNeck\nBatchNorm1d", "head"),
+    ]
+    for x, w, txt, kind in row:
+        _block(ax_att, x, 7.0, w, 1.55, txt, kind, fs=10)
+    for (x0, w0, *_), (x1, w1, *_) in zip(row[:-1], row[1:], strict=True):
+        _arrow(ax_att, (x0 + w0 / 2, 7.0), (x1 - w1 / 2, 7.0))
+    ax_att.plot([1.9, 1.9, 6.6, 6.6], [8.05, 8.25, 8.25, 8.05], color="#7e57c2", lw=1.3)
+    ax_att.text(
+        4.25,
+        8.55,
+        "CBAM in ResNetCBAM  ·  SE = GAP-only channel branch (MobileNetSE)",
+        ha="center",
+        fontsize=10,
+        color="#4527a0",
+    )
+    _block(ax_att, 6.4, 4.35, 2.4, 1.15, "Linear → 4 logits\n(cross-entropy)", "head", fs=10)
+    _block(ax_att, 8.85, 4.35, 2.0, 1.15, "L2-normalise →\nRAG embedding", "head", fs=10)
+    _arrow(ax_att, (8.75, 6.22), (6.9, 4.93))
+    _arrow(ax_att, (9.0, 6.22), (8.95, 4.93))
+    ax_att.text(
+        0.4,
+        4.95,
+        "• Attention weights lie in [0, 1] and rescale features\n"
+        "• GAP replaces heavy FC layers: no spatial weights\n"
+        "• BNNeck standardises tiny-defect GAP responses\n"
+        "• CBAM keeps its last spatial map for overlays",
+        ha="left",
+        va="top",
+        fontsize=10,
+        color=_INK,
+        linespacing=1.5,
+    )
+    p3 = results["retrieval_precision_at_3"]
+    _footer(
+        ax_att,
+        "Visual RAG on GAP embeddings, Precision@3: "
+        f"ResNetCBAM {p3['ResNetCBAM GAP embedding (cosine)']:.3f} · "
+        f"MobileNetSE {p3['MobileNetSE GAP embedding (cosine)']:.3f} · "
+        f"BoVW {p3['BoVW TF-IDF (inverted index)']:.3f}",
+        1.3,
+    )
+
+    fig.suptitle(
+        "CNN building blocks implemented from scratch in src/vision_llm_inspector/cnn/  (numbers from the verified benchmark run)",
+        fontsize=16,
+        fontweight="bold",
+        color=_INK,
+    )
+    fig.savefig(out, dpi=DPI, facecolor="white")
+    plt.close(fig)
+
+
 def main() -> None:
-    """Generate all figures."""
+    """Generate all figures (or only the CNN schematic with ``--only cnn_blocks``)."""
+    parser = argparse.ArgumentParser(
+        description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
+    )
+    parser.add_argument("--only", choices=["all", "cnn_blocks"], default="all")
+    args = parser.parse_args()
     settings = Settings()
     ASSETS.mkdir(parents=True, exist_ok=True)
     metrics = settings.metrics_dir / "ablation_results.json"
     if not metrics.exists():
         raise SystemExit("run benchmarks/run_cv_vs_cnn_ablation.py first")
-    orch = HybridInspectionOrchestrator(settings, model_name="resnet_cbam", provider="mock")
-    pipeline_walkthrough(orch, ASSETS / "pipeline_inspection_walkthrough.png")
-    segmentation_comparison(orch, ASSETS / "segmentation_comparison.png")
-    ablation_chart(
-        json.loads(metrics.read_text(encoding="utf-8")), ASSETS / "ablation_benchmarks.png"
-    )
-    attention_gallery(settings, ASSETS / "cnn_attention_gallery.png")
+    results = json.loads(metrics.read_text(encoding="utf-8"))
+    cnn_blocks_diagram(results, ASSETS / "cnn_blocks_diagram.png")
+    if args.only == "all":
+        orch = HybridInspectionOrchestrator(settings, model_name="resnet_cbam", provider="mock")
+        pipeline_walkthrough(orch, ASSETS / "pipeline_inspection_walkthrough.png")
+        segmentation_comparison(orch, ASSETS / "segmentation_comparison.png")
+        ablation_chart(results, ASSETS / "ablation_benchmarks.png")
+        attention_gallery(settings, ASSETS / "cnn_attention_gallery.png")
     for p in sorted(ASSETS.glob("*.png")):
         print(f"wrote {p.relative_to(PROJECT_ROOT)} ({p.stat().st_size / 1e3:.0f} kB)")
 
