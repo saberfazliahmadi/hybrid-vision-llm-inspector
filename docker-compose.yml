@@ -4,7 +4,8 @@ services:
     image: hybrid-vision-llm-inspector:latest
     container_name: inspector-api
     ports:
-      - "8000:8000"
+      # Unauthenticated demo API: published on localhost only.
+      - "127.0.0.1:8000:8000"
     environment:
       INSPECTOR_LLM_PROVIDER: ${INSPECTOR_LLM_PROVIDER:-mock}
       # Local, GDPR-friendly LLM running on the host (optional).
@@ -25,7 +26,7 @@ services:
         condition: service_healthy
     command: ["streamlit", "run", "app/streamlit_demo.py", "--server.port=8501", "--server.address=0.0.0.0", "--server.headless=true"]
     ports:
-      - "8501:8501"
+      - "127.0.0.1:8501:8501"
     environment:
       INSPECTOR_LLM_PROVIDER: ${INSPECTOR_LLM_PROVIDER:-mock}
       INSPECTOR_OLLAMA_BASE_URL: ${INSPECTOR_OLLAMA_BASE_URL:-http://host.docker.internal:11434}

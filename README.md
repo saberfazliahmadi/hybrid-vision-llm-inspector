@@ -26,7 +26,7 @@ keys and no dataset downloads: a seeded procedural generator renders realistic
 inspection images, and the default LLM provider is a deterministic mock. Ollama (local,
 GDPR-friendly), OpenAI and Gemini are drop-in options.
 
-**Quick jump:** [2-minute overview](#start-here-2-minute-visual-overview) · [Architecture](#architecture) · [Visual proof](#visual-proof) · [Verified benchmarks](#verified-benchmark-results) · [CNN deep-dive](#cnn-architecture-deep-dive-built-from-scratch-in-pytorch) · [Why hybrid?](#why-hybrid-cv--cnn--llm) · [Quickstart](#quickstart) · [Limitations](#honest-limitations)
+**Quick jump:** [2-minute overview](#start-here-2-minute-visual-overview) · [Architecture](#architecture) · [Visual proof](#visual-proof) · [Verified benchmarks](#verified-benchmark-results) · [CNN deep-dive](#cnn-architecture-deep-dive-built-from-scratch-in-pytorch) · [Why hybrid?](#why-hybrid-cv--cnn--llm) · [Quickstart](#quickstart) · [Limitations](#honest-limitations) · [References](#references) · [Disclaimer](#disclaimer)
 
 ---
 
@@ -35,6 +35,7 @@ GDPR-friendly), OpenAI and Gemini are drop-in options.
 Get the full non-code picture of the project here before reading the technical benchmarks and PyTorch details below.
 
 * **Slide Deck (12 slides, PDF):** [Hybrid_Vision_LLM_Inspector_Slides.pdf](docs/Hybrid_Vision_LLM_Inspector_Slides.pdf)
+* **Note:** all figures and KPIs in the slide deck and infographic are measured on synthetic, procedurally generated images, not on a real production line. See [Honest limitations](#honest-limitations) and the [Disclaimer](#disclaimer).
 
 <p align="center">
   <strong>🎥▶ Watch this Project Overview to Understand it Easily & Quickly :)</strong>
@@ -364,6 +365,9 @@ curl -X POST http://localhost:8000/segment -F sample_id=pit_corrosion-2
 curl http://localhost:8000/benchmark/summary
 ```
 
+Uploads are limited to 10 MB (HTTP 413) and 4096 x 4096 px (HTTP 422). Docker Compose
+publishes both services on `127.0.0.1` only.
+
 ### Configuration
 
 All settings are environment variables with safe defaults (`src/vision_llm_inspector/config.py`):
@@ -421,6 +425,43 @@ app/streamlit_demo.py       interactive UI
 benchmarks/                 ablation + figure generation + verified results
 tests/                      math invariants, segmentation, CNN shapes/FLOPs, retrieval, LLM pipeline
 ```
+
+## References
+
+The methods below are re-implemented from the original publications; no code or text is
+copied from them.
+
+1. D. G. Lowe, "Distinctive Image Features from Scale-Invariant Keypoints," *IJCV*, 2004. (SIFT, DoG, ratio test)
+2. J. Canny, "A Computational Approach to Edge Detection," *IEEE TPAMI*, 1986.
+3. N. Otsu, "A Threshold Selection Method from Gray-Level Histograms," *IEEE Trans. SMC*, 1979.
+4. P. F. Felzenszwalb and D. P. Huttenlocher, "Efficient Graph-Based Image Segmentation," *IJCV*, 2004.
+5. R. Achanta et al., "SLIC Superpixels Compared to State-of-the-Art Superpixel Methods," *IEEE TPAMI*, 2012.
+6. K. Simonyan and A. Zisserman, "Very Deep Convolutional Networks for Large-Scale Image Recognition," arXiv:1409.1556, 2014. (VGG)
+7. C. Szegedy et al., "Going Deeper with Convolutions," *CVPR*, 2015. (Inception / GoogLeNet)
+8. K. He, X. Zhang, S. Ren and J. Sun, "Deep Residual Learning for Image Recognition," *CVPR*, 2016. (ResNet)
+9. A. G. Howard et al., "MobileNets: Efficient Convolutional Neural Networks for Mobile Vision Applications," arXiv:1704.04861, 2017.
+10. J. Hu, L. Shen and G. Sun, "Squeeze-and-Excitation Networks," *CVPR*, 2018. (SE)
+11. S. Woo, J. Park, J.-Y. Lee and I. S. Kweon, "CBAM: Convolutional Block Attention Module," *ECCV*, 2018.
+12. R. R. Selvaraju et al., "Grad-CAM: Visual Explanations from Deep Networks via Gradient-based Localization," *ICCV*, 2017.
+13. H. Luo et al., "Bag of Tricks and a Strong Baseline for Deep Person Re-identification," *CVPR Workshops*, 2019. (BNNeck)
+
+## Disclaimer
+
+This repository is a research and portfolio demonstrator. All images, defects and
+historical QA cases are synthetic and procedurally generated, and every reported figure
+was measured on that synthetic data only.
+
+* **Not a certified product.** It is not CE-marked and has not been assessed under the EU
+  Machinery Regulation, the EU AI Act or any other product-safety framework. It must not
+  be used as a safety component or to make release decisions on real parts.
+* **Standards.** ISO/DIN numbers are cited only as illustrative references for typical QA
+  activities. No standard text is reproduced and no conformity with any standard is claimed.
+* **Data protection.** "GDPR-friendly" describes the local-only data flow of the `mock` and
+  `ollama` providers. It is not legal advice.
+* **Demo API.** The FastAPI service and Streamlit app have no authentication and are
+  intended for local use only. Do not expose them to untrusted networks.
+* **No warranty.** The software is provided "as is", without warranty of any kind, under
+  the terms of the MIT License.
 
 ## License
 

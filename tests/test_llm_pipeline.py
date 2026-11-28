@@ -259,6 +259,21 @@ def test_api_inspect_validation_errors(client: TestClient) -> None:
     assert bad.status_code == 422
 
 
+def test_api_rejects_oversized_uploads(client: TestClient) -> None:
+    too_big = b"\x00" * (api.MAX_UPLOAD_BYTES + 1)
+    r = client.post("/inspect", files={"file": ("big.png", too_big, "image/png")})
+    assert r.status_code == 413, r.text
+
+    # Small file, huge resolution: rejected from the header before any full decode.
+    ok, wide = cv2.imencode(".png", np.zeros((8, api.MAX_IMAGE_SIDE + 1, 3), np.uint8))
+    assert ok and len(wide) < api.MAX_UPLOAD_BYTES
+    r = client.post("/inspect", files={"file": ("wide.png", wide.tobytes(), "image/png")})
+    assert r.status_code == 422 and "4096x4096" in r.json()["detail"]
+
+    r = client.post("/segment", files={"file": ("big.png", too_big, "image/png")})
+    assert r.status_code == 413
+
+
 def test_api_segment_and_benchmark(client: TestClient, settings: Settings) -> None:
     r = client.post("/segment", data={"sample_id": "pit_corrosion-2"})
     assert r.status_code == 200, r.text

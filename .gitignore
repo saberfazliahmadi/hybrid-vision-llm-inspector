@@ -10,6 +10,12 @@ dist/
 .venv/
 venv/
 .env
+.env.*
+
+# Secrets and keys
+*.pem
+*.key
+secrets*
 
 # Tooling caches
 .pytest_cache/

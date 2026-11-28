@@ -7,6 +7,7 @@ Run locally::
 
 from __future__ import annotations
 
+import io
 import json
 import re
 import threading
@@ -17,6 +18,7 @@ import cv2
 import numpy as np
 from fastapi import FastAPI, File, Form, HTTPException, UploadFile
 from numpy.typing import NDArray
+from PIL import Image, UnidentifiedImageError
 from pydantic import BaseModel
 
 from vision_llm_inspector import __version__
@@ -39,6 +41,9 @@ app = FastAPI(
     version=__version__,
     description="Deterministic-first industrial visual inspection: classical CV gate, ROI segmentation, attention CNNs, visual RAG and grounded LLM reports.",
 )
+
+MAX_UPLOAD_BYTES = 10 * 2**20  # 10 MB
+MAX_IMAGE_SIDE = 4096  # px, per side
 
 _SAMPLE_RE = re.compile(r"^(?P<cls>[a-z_]+)-(?P<idx>\d{1,7})$")
 _ORCHESTRATORS: dict[str, HybridInspectionOrchestrator] = {}
@@ -73,17 +78,40 @@ def sample_image(sample_id: str) -> NDArray[np.uint8]:
     ).image
 
 
+def check_image_dimensions(data: bytes) -> None:
+    """Reject images above ``MAX_IMAGE_SIDE`` from the header alone, before full decoding.
+
+    This blocks decompression bombs (tiny files that expand to huge pixel buffers).
+    Undecodable bytes are left to the decoder, which reports them as invalid images.
+    """
+    try:
+        with Image.open(io.BytesIO(data)) as header:
+            width, height = header.size
+    except Image.DecompressionBombError as exc:
+        raise HTTPException(422, f"image larger than {MAX_IMAGE_SIDE}x{MAX_IMAGE_SIDE} px") from exc
+    except (UnidentifiedImageError, OSError):
+        return
+    if max(width, height) > MAX_IMAGE_SIDE:
+        raise HTTPException(422, f"image larger than {MAX_IMAGE_SIDE}x{MAX_IMAGE_SIDE} px")
+
+
 async def load_image(
     file: UploadFile | None, sample_id: str | None
 ) -> tuple[NDArray[np.uint8], str]:
     """Decode an uploaded image or render a built-in sample."""
     if file is not None and file.filename:
-        data = await file.read()
+        # Read at most one byte past the cap so oversized uploads are never buffered whole.
+        data = await file.read(MAX_UPLOAD_BYTES + 1)
+        if len(data) > MAX_UPLOAD_BYTES:
+            raise HTTPException(413, f"uploaded file exceeds {MAX_UPLOAD_BYTES // 2**20} MB")
         if not data:
             raise HTTPException(422, "uploaded file is empty")
+        check_image_dimensions(data)
         decoded = cv2.imdecode(np.frombuffer(data, np.uint8), cv2.IMREAD_COLOR)
         if decoded is None:
             raise HTTPException(422, "could not decode image (expected PNG/JPEG/BMP)")
+        if max(decoded.shape[:2]) > MAX_IMAGE_SIDE:  # formats Pillow could not pre-check
+            raise HTTPException(422, f"image larger than {MAX_IMAGE_SIDE}x{MAX_IMAGE_SIDE} px")
         return cv2.cvtColor(decoded, cv2.COLOR_BGR2RGB), file.filename
     if sample_id:
         return sample_image(sample_id), sample_id
