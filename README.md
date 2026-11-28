@@ -7,7 +7,7 @@
 [![CI](https://github.com/saberfazliahmadi/hybrid-vision-llm-inspector/actions/workflows/ci.yml/badge.svg)](https://github.com/saberfazliahmadi/hybrid-vision-llm-inspector/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 
-![projectlogo](https://github.com/saberfazliahmadi/hybrid-vision-llm-inspector/blob/main/docs/assets/Hybrid_Vision-LLM_Inspector_Slide_1.png)
+![projectlogo](docs/assets/Hybrid_Vision-LLM_Inspector_Slide_1.png)
 
 **Deterministic-first visual quality inspection for precision machined parts.**
 Classical computer vision verifies what can be verified exactly, segmentation cuts the
