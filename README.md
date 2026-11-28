@@ -29,44 +29,52 @@ GDPR-friendly), OpenAI and Gemini are drop-in options.
 ## Architecture
 
 ```mermaid
-flowchart LR
-    A[Camera frame<br/>RGB, any size] --> B
+flowchart TB
+    IN(["Camera frame (RGB)"]) --> GATE
 
-    subgraph G1 [1 - Classical CV gate]
-        B[Fixed-bin histogram<br/>L1/L2 drift vs. golden ref] --> C[Impulse-noise test<br/>-> custom 3x3 median]
-        C --> D[SIFT + Lowe ratio<br/>-> from-scratch RANSAC homography]
-        D --> E[Canny + gradient-guided<br/>Hough circles: 4 holes]
-        D --> E2[Hough lines + RANSAC<br/>plate border support]
+    subgraph GATE["1 · Classical CV gate"]
+        direction LR
+        G1["Drift and exposure check"] --> G2["3x3 median denoise"] --> G3["SIFT + RANSAC alignment"]
     end
 
-    subgraph G2 [2 - ROI segmentation]
-        F[Photometric fit +<br/>tolerance-band residual] --> F2[Hysteresis / Otsu<br/>-> marker watershed]
-        F2 --> F3[ROI crops +<br/>token-savings estimate]
+    GATE --> GEO
+    GATE --> ROI
+    GATE --> CNN
+
+    subgraph GEO["2 · Geometry check"]
+        direction TB
+        H1["Hough circles: 4 holes"]
+        H2["Hough + RANSAC: border"]
     end
 
-    subgraph G3 [3 - Edge CNN]
-        H[ResNetCBAM / MobileNetSE<br/>GAP + BNNeck head] --> H2[CBAM attention /<br/>Grad-CAM focus]
+    subgraph ROI["3 · ROI segmentation"]
+        direction TB
+        R1["Reference residual"] --> R2["Marker watershed"] --> R3["ROI crops + token savings"]
     end
 
-    subgraph G4 [4 - Visual RAG]
-        R[L2-normalised GAP embeddings<br/>cosine top-k] --> R2[Historical cases:<br/>root cause, action, standard]
+    subgraph CNN["4 · Edge CNN"]
+        direction TB
+        C1["ResNetCBAM / MobileNetSE"] --> C2["CBAM / Grad-CAM focus"]
     end
 
-    subgraph G5 [5 - Grounded LLM]
-        L[Compact JSON evidence only<br/>no pixels] --> L2[mock / Ollama / OpenAI / Gemini]
-        L2 --> L3[Pydantic v2 validation]
-        L3 --> L4[Deterministic guardrails]
+    CNN --> RAG
+
+    subgraph RAG["5 · Visual RAG"]
+        direction LR
+        V1["GAP embedding"] --> V2["Top-k past QA cases"]
     end
 
-    D --> F
-    E --> L
-    E2 --> L
-    F3 --> L
-    D --> H
-    H2 --> L
-    H --> R
-    R2 --> L
-    L4 --> O[GroundedInspectionReport<br/>verdict, citations, action, telemetry]
+    GEO --> LLM
+    ROI --> LLM
+    CNN --> LLM
+    RAG --> LLM
+
+    subgraph LLM["6 · Grounded report"]
+        direction LR
+        L1["JSON evidence only"] --> L2["LLM provider"] --> L3["Pydantic validation"] --> L4["Guardrails"]
+    end
+
+    LLM --> OUT(["GroundedInspectionReport"])
 ```
 
 ---
@@ -196,7 +204,7 @@ agreed with ground truth on 100% of the 160 end-to-end parts.
 | `classical_cv/filters_edges.py` | SVD rank-1 separation of Gaussian/Sobel/Prewitt + measured speed-up, successive Gaussian identity `sigma3 = sqrt(sigma1^2 + sigma2^2)`, DoG, zero-padded 3x3 median, rank filters, **from-scratch Canny** (Sobel, 4-bin quantisation, NMS along the gradient, hysteresis) |
 | `classical_cv/features_sift.py` | DoG scale space, 26-neighbour extremum test, contrast rejection, Hessian edge test `Tr(H)^2/Det(H) > (r+1)^2/r`; OpenCV SIFT, dense SIFT, ratio test; detector recall / precision / 1-precision against a known homography |
 | `classical_cv/model_fitting.py` | `k = ceil(ln(alpha)/ln(1-eps^m))`, RANSAC lines (+ TLS refit), normalised DLT + adaptive RANSAC homography with a rigid-motion prior, Hough lines (Hesse normal form) with NMS peaks, gradient-guided and full Hough circles, OpenCV wrapper, hole and border verification |
-| `segmentation/` | Iterative + **Otsu from scratch (bit-identical to skimage)**, BFS region growing, K-Means (RGB / RGBxy), SLIC, raw vs. marker watershed, **Felzenszwalb-Huttenlocher from scratch** (Union-Find, `Int(C)`, `tau = k/|C|`, `MInt`) + skimage backend, reference-guided ROI extractor with token-savings estimate |
+| `segmentation/` | Iterative + **Otsu from scratch (bit-identical to skimage)**, BFS region growing, K-Means (RGB / RGBxy), SLIC, raw vs. marker watershed, **Felzenszwalb-Huttenlocher from scratch** (Union-Find, `Int(C)`, `tau(C) = k / size(C)`, `MInt`) + skimage backend, reference-guided ROI extractor with token-savings estimate |
 | `cnn/` | ConvBNAct (Kaiming), VGG, Inception (1x1 bottlenecks), Residual / Bottleneck, Depthwise-separable; SE and CBAM (stores attention); MiniVGGNet, MiniInceptionNet, ResNetCBAM, MobileNetSE with GAP + BNNeck heads; exact shapes/params/MACs, `1/N + 1/D_K^2`; Grad-CAM; deterministic trainer with precise-BN recalibration |
 | `retrieval/` | BoVW: dense SIFT -> MiniBatchKMeans -> TF-IDF -> inverted index; histogram 1-NN baseline; CNN vector store with QA metadata (root cause, corrective action, ISO/DIN reference) |
 | `llm_integration/` | Strict Pydantic v2 schemas, OpenAI/Gemini tool schemas, httpx providers (mock, Ollama, OpenAI, Gemini; sync + async), orchestrator with schema validation, fallback and guardrails |
