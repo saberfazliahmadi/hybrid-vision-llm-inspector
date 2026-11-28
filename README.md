@@ -33,7 +33,16 @@ GDPR-friendly), OpenAI and Gemini are drop-in options.
 Get the full non-code picture of the project here before reading the technical benchmarks and PyTorch details below.
 
 * **Slide Deck (12 slides, PDF):** [Hybrid_Vision_LLM_Inspector_Slides.pdf](docs/Hybrid_Vision_LLM_Inspector_Slides.pdf)
-<!-- * **Video Walkthrough (2 min):** [Watch on YouTube](REPLACE_WITH_YOUTUBE_URL) -->
+
+<p align="center">
+  <strong>🎥▶ Watch this Project Overview to Understand it Easily & Quickly :)</strong>
+</p>
+
+<p align="center">
+  🔊 <em>click the speaker icon on video player to unmute</em>
+</p>
+
+https://github.com/user-attachments/assets/2c7a3db0-8641-4ae4-9c1f-3bc810e06f24
 
 <p align="center">
   <img src="docs/assets/project_overview_infographic.jpg" alt="Hybrid Vision-LLM Inspector 5-Stage Pipeline Infographic" width="760" />
